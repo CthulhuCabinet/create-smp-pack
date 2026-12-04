@@ -1,0 +1,67 @@
+name: Build and deploy pack
+
+# Builds the Create SMP pack from the private CthulhuCabinet/create-smp repo
+# and deploys the exact packwiz file set to GitHub Pages.
+#
+# Triggered by a repository_dispatch from the pack repo (on every push to its
+# main) or manually. Requires the PACK_SYNC_TOKEN secret (PAT, repo scope) —
+# see this repo's README. The host repo is public: never add steps that print
+# private content.
+
+on:
+  repository_dispatch:
+    types: [pack-updated]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout host repo
+        uses: actions/checkout@v4
+
+      - name: Checkout pack repo
+        uses: actions/checkout@v4
+        with:
+          repository: CthulhuCabinet/create-smp
+          ref: ${{ github.event.client_payload.sha || 'main' }}
+          token: ${{ secrets.PACK_SYNC_TOKEN }}
+          submodules: recursive
+          path: pack
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+
+      - name: Install packwiz (pinned)
+        run: |
+          go install github.com/packwiz/packwiz@170b22d785959dda5876b54b7f16e1b807a57fb6
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Verify pack index is fresh
+        run: python3 scripts/check_pack.py pack
+
+      - name: Collect pack file set
+        run: python3 scripts/collect_pack.py pack _site
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
