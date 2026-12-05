@@ -8,6 +8,10 @@ no pack content — only the workflow that builds the pack from the private
 
     https://cthulhucabinet.github.io/create-smp-pack/pack.toml
 
+**Player download — one-step instance import (`.mrpack`):**
+
+    https://cthulhucabinet.github.io/create-smp-pack/create-smp.mrpack
+
 ## How it works
 
 1. A push to `main` in `create-smp` fires a `repository_dispatch`
@@ -15,8 +19,9 @@ no pack content — only the workflow that builds the pack from the private
 2. The workflow checks out the pack repo (submodules included) with the
    `PACK_SYNC_TOKEN` secret, verifies the pack index is fresh (`packwiz
    refresh` must produce no changes, and `pack.toml`'s hash must match
-   `index.toml`), collects the exact file set listed in `index.toml`, and
-   deploys it to GitHub Pages.
+   `index.toml`), collects the exact file set listed in `index.toml`, exports
+   a Modrinth `.mrpack` (one-step instance import for players), and deploys
+   both to GitHub Pages.
 3. A stale or inconsistent index fails the build; the site keeps the last
    good publish.
 
