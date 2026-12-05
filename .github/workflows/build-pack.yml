@@ -1,7 +1,7 @@
 name: Build and deploy pack
 
 # Builds the Create SMP pack from the private CthulhuCabinet/create-smp repo
-# and deploys the exact packwiz file set to GitHub Pages.
+# and deploys the exact packwiz file set + a Modrinth .mrpack to GitHub Pages.
 #
 # Triggered by a repository_dispatch from the pack repo (on every push to its
 # main) or manually. Requires the PACK_SYNC_TOKEN secret (PAT, repo scope) —
@@ -56,6 +56,15 @@ jobs:
 
       - name: Collect pack file set
         run: python3 scripts/collect_pack.py pack _site
+
+      # Also publish a Modrinth .mrpack so Prism/Modrinth-App users can import
+      # the whole instance in one step (no bootstrapper). It is a static
+      # snapshot refreshed on every pack update; auto-updating clients still
+      # use the bootstrapper + pack.toml URL. CurseForge-sourced mods are
+      # resolved and bundled into the mrpack by packwiz (needs no credentials).
+      - name: Export Modrinth .mrpack
+        working-directory: pack
+        run: packwiz modrinth export -o ../_site/create-smp.mrpack -y
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
