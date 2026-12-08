@@ -1,12 +1,15 @@
 name: Build and deploy pack
 
 # Builds the Create SMP pack from the private CthulhuCabinet/create-smp repo
-# and deploys the exact packwiz file set + a Modrinth .mrpack to GitHub Pages.
+# and publishes the stable channel: the exact packwiz file set + a Modrinth
+# .mrpack to GitHub Pages, plus a GitHub Release for clean versions.
 #
-# Triggered by a repository_dispatch from the pack repo (on every push to its
-# main) or manually. Requires the PACK_SYNC_TOKEN secret (PAT, repo scope) —
-# see this repo's README. The host repo is public: never add steps that print
-# private content.
+# Only clean (non -dev) pack versions deploy here — every build also goes to
+# the dev channel (create-smp-pack-dev); a -dev build runs and validates but
+# no-ops its deploy. Triggered by a repository_dispatch from the pack repo
+# (on every push to its build branch) or manually. Requires the
+# PACK_SYNC_TOKEN secret (PAT, repo scope) — see this repo's README. The host
+# repo is public: never add steps that print private content.
 
 on:
   repository_dispatch:
@@ -14,7 +17,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 
@@ -36,7 +39,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: CthulhuCabinet/create-smp
-          ref: ${{ github.event.client_payload.sha || 'main' }}
+          ref: ${{ github.event.client_payload.sha || 'build' }}
           token: ${{ secrets.PACK_SYNC_TOKEN }}
           submodules: recursive
           path: pack
@@ -54,6 +57,20 @@ jobs:
       - name: Verify pack index is fresh
         run: python3 scripts/check_pack.py pack
 
+      - name: Determine channel
+        id: meta
+        working-directory: pack
+        run: |
+          VERSION=$(python3 -c "import tomllib; print(tomllib.load(open('pack.toml', 'rb'))['version'])")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if [[ "$VERSION" == *-dev* ]]; then
+            echo "clean=false" >> "$GITHUB_OUTPUT"
+            echo "Pack version $VERSION is a dev build — the dev channel (create-smp-pack-dev) serves it; stable channel no-ops."
+          else
+            echo "clean=true" >> "$GITHUB_OUTPUT"
+            echo "Pack version $VERSION is clean — deploying the stable channel."
+          fi
+
       - name: Collect pack file set
         run: python3 scripts/collect_pack.py pack _site
 
@@ -67,10 +84,27 @@ jobs:
         run: packwiz modrinth export -o ../_site/create-smp.mrpack -y
 
       - name: Upload artifact
+        if: steps.meta.outputs.clean == 'true'
         uses: actions/upload-pages-artifact@v3
         with:
           path: _site
 
       - name: Deploy to GitHub Pages
+        if: steps.meta.outputs.clean == 'true'
         id: deployment
         uses: actions/deploy-pages@v4
+
+      # Clean versions only (see above): tag v<version>, versioned .mrpack
+      # asset, changelog of the PRs merged into build since the previous
+      # release. Idempotent per tag — manual rebuilds never duplicate.
+      - name: Cut GitHub Release
+        if: steps.meta.outputs.clean == 'true'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PACK_SYNC_TOKEN: ${{ secrets.PACK_SYNC_TOKEN }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          cp _site/create-smp.mrpack "_site/create-smp-$VERSION.mrpack"
+          python3 scripts/cut_release.py \
+            --version "$VERSION" \
+            --mrpack "_site/create-smp-$VERSION.mrpack"
